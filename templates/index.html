@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Radar Web GUI</title>
+    <style>
+        body { background-color: #0a141e; color: #fff; font-family: sans-serif; text-align: center; margin: 0; padding: 20px; }
+        canvas { background-color: #0a141e; border: 1px solid #1e3c50; border-radius: 5px; box-shadow: 0 0 10px #000; }
+        #info { margin-top: 20px; font-size: 18px; }
+    </style>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.0.1/socket.io.js"></script>
+</head>
+<body>
+    <h2>HLK-LD2450 3D Fusion Radar (Web GUI)</h2>
+    <canvas id="radarCanvas" width="800" height="800"></canvas>
+    <div id="info">Waiting for data...</div>
+
+    <script>
+        const canvas = document.getElementById('radarCanvas');
+        const ctx = canvas.getContext('2d');
+        const info = document.getElementById('info');
+        const socket = io();
+
+        const MAX_RANGE_MM = 5000.0;
+        const CX = canvas.width / 2;
+        const CY = canvas.height / 2;
+        const SCALE = CX / MAX_RANGE_MM;
+
+        function drawGrid() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.strokeStyle = '#1e3c50';
+            ctx.lineWidth = 1;
+            ctx.fillStyle = '#1e3c50';
+            ctx.font = '14px sans-serif';
+            
+            for (let r_mm = 1000; r_mm < 6000; r_mm += 1000) {
+                const r_px = r_mm * SCALE;
+                ctx.beginPath();
+                ctx.arc(CX, CY, r_px, 0, 2 * Math.PI);
+                ctx.stroke();
+                ctx.fillText(`${r_mm/1000}m`, CX + 5, CY - r_px - 5);
+            }
+            
+            ctx.beginPath();
+            ctx.moveTo(CX, 0);
+            ctx.lineTo(CX, canvas.height);
+            ctx.moveTo(0, CY);
+            ctx.lineTo(canvas.width, CY);
+            ctx.stroke();
+
+            // Robot body
+            ctx.fillStyle = '#c8c8c8';
+            ctx.fillRect(CX - 15, CY - 25, 30, 50);
+        }
+
+        socket.on('radar_update', function(msg) {
+            drawGrid();
+            let targetCount = 0;
+            msg.targets.forEach(t => {
+                targetCount++;
+                const px = CX + (t.x * SCALE);
+                const py = CY - (t.y * SCALE);
+                
+                // リスク値に応じた色とサイズの計算
+                let radius = 10;
+                let color = '#646464'; // Lost
+                
+                if (!t.lost) {
+                    radius = Math.min(10 + t.risk * 2, 40); // 最大半径40
+                    if (t.risk > 10) {
+                        color = '#ff0000'; // 危険 (赤)
+                    } else if (t.risk > 3) {
+                        color = '#ffaa00'; // 注意 (黄)
+                    } else {
+                        color = '#00ffaa'; // 安全 (緑)
+                    }
+                }
+
+                ctx.beginPath();
+                ctx.arc(px, py, radius, 0, 2 * Math.PI);
+                ctx.fillStyle = color;
+                ctx.fill();
+                ctx.strokeStyle = '#fff';
+                ctx.lineWidth = 2;
+                ctx.stroke();
+
+                ctx.fillStyle = '#c8ffc8';
+                ctx.font = '14px sans-serif';
+                ctx.fillText(`ID:${t.id} [R:${t.risk.toFixed(1)}]`, px + radius + 5, py);
+                ctx.fillText(`v:${t.velocity.toFixed(2)}m/s`, px + radius + 5, py + 15);
+            });
+            info.innerText = `Tracking ${targetCount} targets`;
+        });
+
+        drawGrid();
+    </script>
+</body>
+</html>
